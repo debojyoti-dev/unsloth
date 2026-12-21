@@ -471,7 +471,7 @@
 	/* The web shell sets no chrome vars; desktop shells override these in app/provider.tsx. */
 	--studio-chat-header-height: calc(48px * var(--ui-space-scale, 1));
 	--studio-chat-control-height: calc(33px * var(--ui-space-scale, 1));
-	--studio-chat-header-padding-top: calc(11px * var(--ui-space-scale, 1));
+	--studio-chat-header-padding-top: calc(8px * var(--ui-space-scale, 1));
 	--studio-media-header-left-inset: calc(0.5rem * var(--ui-space-scale, 1));
 
 	/* Scales at the same rate as text and padding (12 -> 12px, 20 -> 20px). */
@@ -3399,6 +3399,16 @@ html[data-chat-font] .aui-root {
 		) {
 		--accent: var(--dropdown-lift-accent);
 		background-color: var(--dropdown-lift-surface) !important;
+	}
+
+	/* Concentric with the pill rows: half a 35px row plus the 4px inset. */
+	.pill-menu-items[data-slot],
+	:is(.browser-menu, [data-pill-menu]):is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]) {
+		border-radius: calc(21.5px * var(--ui-space-scale, 1)) !important;
+	}
+	:is(.browser-menu, [data-pill-menu]) :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"], [data-slot="context-menu-item"], [data-slot="context-menu-sub-trigger"]),
+	.pill-menu-items :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-sub-trigger"], [data-slot="dropdown-menu-checkbox-item"], [data-slot="dropdown-menu-radio-item"]) {
+		border-radius: 9999px !important;
 	}
 
 	/* Browser menus in dark: the toolbar pills' colour, with one shadow colour.
@@ -6402,6 +6412,17 @@ html.dark .translate-page .hub-tab-toggle-pill {
 /* The browser's tabs scroll sideways once they're at their narrowest, with no bar. */
 .browser-tablist {
 	scrollbar-width: none;
+}
+
+/* Tabs scrolled out of view fade into the edge they're behind, so the strip reads as scrollable. */
+.browser-tablist[data-overflow="end"] {
+	mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+.browser-tablist[data-overflow="start"] {
+	mask-image: linear-gradient(to left, black calc(100% - 28px), transparent);
+}
+.browser-tablist[data-overflow="both"] {
+	mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent);
 }
 
 .browser-tablist::-webkit-scrollbar {
