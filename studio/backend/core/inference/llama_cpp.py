@@ -4536,9 +4536,7 @@ def _tame_long_letter_runs(value):
     if isinstance(value, dict):
         out = {}
         for k, v in value.items():
-            if k in ("image_url", "url", "data") or (
-                isinstance(v, str) and v.startswith("data:")
-            ):
+            if k in ("image_url", "url", "data") or (isinstance(v, str) and v.startswith("data:")):
                 out[k] = v
             else:
                 out[k] = _tame_long_letter_runs(v)
@@ -60781,9 +60779,7 @@ class LlamaCppBackend:
             trailing_assistant_resume_kind,
         )
 
-        openai_messages = _tame_long_letter_runs(
-            self._build_openai_messages(messages, image_b64)
-        )
+        openai_messages = _tame_long_letter_runs(self._build_openai_messages(messages, image_b64))
         _resume_kind = (
             trailing_assistant_resume_kind(openai_messages) if continue_final_message else None
         )
