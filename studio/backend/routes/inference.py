@@ -54931,8 +54931,12 @@ def _build_passthrough_payload(
 
     # Llama-server templates /v1/messages bodies itself; never use the OpenAI builder below.
     _pt_markup = markup
+    from core.inference.llama_cpp import _tame_long_letter_runs
+
     body = {
-        "messages": neutralize_control_markup_in_messages(openai_messages, None, _pt_markup),
+        "messages": _tame_long_letter_runs(
+            neutralize_control_markup_in_messages(openai_messages, None, _pt_markup)
+        ),
         "temperature": temperature,
         "top_p": top_p,
         "top_k": top_k,

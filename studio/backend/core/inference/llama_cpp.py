@@ -4517,6 +4517,44 @@ def _fit_reasoning_effort_to_template(
     return _clamp_reasoning_effort_to_levels("none" if effort_off else effort, allowed) or effort
 
 
+# Runs of this many Unicode letters without a separator trigger regex_error(error_stack) in the
+# MSVC std::regex pre-tokenizer used by llama.cpp b13171's GEMMA4/GPT4O-style patterns (the exact
+# cutoff measured on Windows is 198 letters: 197 tokenizes, 198 fails). Wrap with safety margin.
+_LONG_LETTER_RUN_CHUNK = 120
+_LONG_LETTER_RUN_RE = re.compile(r"[^\W\d_]{180,}")
+
+
+def _tame_long_letter_runs(value):
+    """Break long unbroken runs of Unicode letters so llama-server's pre-tokenizer survives.
+
+    llama.cpp's MSVC std::regex pre-tokenizer throws regex_error(error_stack) on a single
+    continuous run of roughly 200+ letters (long DNA sequences, unspaced CJK, long identifiers),
+    failing the whole prompt with 400 "Failed to tokenize prompt". Inserting newlines every 120
+    letters keeps the text readable and tokenizable. Normal text, image/data URLs and strings
+    without such runs are returned unchanged.
+    """
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if k in ("image_url", "url", "data") or (isinstance(v, str) and v.startswith("data:")):
+                out[k] = v
+            else:
+                out[k] = _tame_long_letter_runs(v)
+        return out
+    if isinstance(value, list):
+        return [_tame_long_letter_runs(v) for v in value]
+    if not isinstance(value, str):
+        return value
+
+    def _wrap(match):
+        s = match.group(0)
+        return "\n".join(
+            s[i : i + _LONG_LETTER_RUN_CHUNK] for i in range(0, len(s), _LONG_LETTER_RUN_CHUNK)
+        )
+
+    return _LONG_LETTER_RUN_RE.sub(_wrap, value)
+
+
 def _thinking_off_effort(chat_template: Optional[str]) -> str:
     """Inkling ignores enable_thinking and starts its effort ladder at an off level; others keep the smallest budget."""
     from core.inference.chat_template_helpers import replays_reasoning_content
@@ -61376,7 +61414,7 @@ class LlamaCppBackend:
             trailing_assistant_resume_kind,
         )
 
-        openai_messages = self._build_openai_messages(messages, image_b64)
+        openai_messages = _tame_long_letter_runs(self._build_openai_messages(messages, image_b64))
         _resume_kind = (
             trailing_assistant_resume_kind(openai_messages) if continue_final_message else None
         )
@@ -62647,8 +62685,10 @@ class LlamaCppBackend:
         def _sendable(messages, markup_cache):
             if _live_turn is not None:
                 _live_turn["sent"] = list(messages)
-            return neutralize_control_markup_in_messages(
-                tool_controller.messages_to_send(messages), markup_cache, self.markup_profile
+            return _tame_long_letter_runs(
+                neutralize_control_markup_in_messages(
+                    tool_controller.messages_to_send(messages), markup_cache, self.markup_profile
+                )
             )
 
         def _recovery_turn(rows):
