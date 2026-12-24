@@ -442,9 +442,14 @@ test("the bar offers the way out in place of a Continue that cannot help", () =>
   );
   assert.match(
     thread,
-    /\{remedy \? null : \([\s\S]{0,700}<span>\{t\("messageActions\.resume"\)\}<\/span>\n\s*<\/Button>/,
+    /\{remedy \|\| inClawThread \? null : \([\s\S]{0,700}<span>\{t\("messageActions\.resume"\)\}<\/span>\n\s*<\/Button>/,
     "the resume button is offered again for a cut it cannot help",
   );
+});
+
+test("the Agent window never starts a continuation, which its server would refuse to save", () => {
+  assert.match(THREAD, /const autoContinuing =\n\s*!inClawThread &&/);
+  assert.match(THREAD, /if \(inClawThread\) return null;\n\s*if \(!completed \|\| reason/);
 });
 
 test("a continuation request is read only when it carries text", () => {
