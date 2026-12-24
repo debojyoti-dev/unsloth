@@ -9215,6 +9215,8 @@ const ContinueMessageBarForLastMessage: FC = () => {
   const aui = useAui();
   const { messageId, reason, canResume, resumedChars, reasoningCheckpoint, startContinuation } =
     useContinuation();
+  // The agent alone writes its conversation: a run started here is refused on save and lost on reload.
+  const inClawThread = useInClawThread();
 
   const resumable = Boolean(reason) && canResume;
 
@@ -9241,6 +9243,7 @@ const ContinueMessageBarForLastMessage: FC = () => {
   // `remoteId`, not `id`: the key the run appears under in `runningByThreadId`.
   const runThreadId = useAuiState(({ threadListItem }) => threadListItem.remoteId);
   const autoContinuing =
+    !inClawThread &&
     !claimHeldElsewhere &&
     resumable &&
     shouldAutoContinueMessage(messageId, reason, parentId, {
@@ -9316,7 +9319,7 @@ const ContinueMessageBarForLastMessage: FC = () => {
       <span className="min-w-0 flex-1 text-muted-foreground">
         {t(incompleteNoticeKey(reason))}{remedy ? ` ${t(remedy)}` : ""}
       </span>
-      {remedy ? null : (
+      {remedy || inClawThread ? null : (
         <Button
           type="button"
           size="sm"
@@ -10202,10 +10205,12 @@ const ContinueResponseMenuItemForLastMessage: FC = () => {
   const { messageId, reason, completed, canResume, startContinuation } =
     useContinuation();
   const editing = useChatRuntimeStore((s) => s.editingMessageId === messageId);
+  const inClawThread = useInClawThread();
   // The sibling carries no citations, and a continuation restarts their [N] numbering.
   const cited = useAuiState(({ message }) =>
     message.content.some((part) => part.type === "source"),
   );
+  if (inClawThread) return null;
   if (!completed || reason || !canResume || editing || cited) {
     return null;
   }
