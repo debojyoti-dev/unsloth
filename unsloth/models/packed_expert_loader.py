@@ -1021,8 +1021,8 @@ def _has_fp8_linears(model) -> bool:
         return False
 
 
-# Capabilities where block-FP8 experts are measured no slower per step than bf16 (none yet: model dependent on sm120).
-_FP8_EXPERTS_MEASURED = ()
+# Capabilities where block-FP8 experts train no slower than 16-bit ones: RTX 40 / L4 and RTX 50 / RTX PRO.
+_FP8_EXPERTS_MEASURED = ((8, 9), (12, 0))
 
 
 def _expert_stack_modules(model):
@@ -1081,7 +1081,7 @@ def _fp8_experts_keep_16bit_reason(
         return "the fused FP8 expert GEMM is CUDA only"
     capability = tuple(torch.cuda.get_device_capability(device))
     if capability not in _FP8_EXPERTS_MEASURED:
-        return f"slower per step than bf16 experts, or not measured, on sm{capability[0]}{capability[1]}"
+        return f"FP8 experts are not measured on sm{capability[0]}{capability[1]}"
     try:
         from unsloth_zoo.temporary_patches.moe_fp8_grouped import fp8_fused_enabled
         if not fp8_fused_enabled(device):
@@ -1156,14 +1156,15 @@ def quantize_moe_experts_if_requested(
     packed while they load (experts_format_while_loading); this packs the rest and reports both."""
     from .onthefly_quant import packed_experts_of_this_load
 
+    env = os.environ.get("UNSLOTH_MOE_EXPERTS_QUANTIZE", "").strip()
+    fp8_default = load_in_fp8 not in (False, None) and env == "" and _has_fp8_linears(model)
+    back = " UNSLOTH_MOE_EXPERTS_QUANTIZE=0 keeps them in 16 bit." if fp8_default else ""
     while_loading, loaded_as = packed_experts_of_this_load()
     if while_loading:
-        print(_quantize_summary_lines(loaded_as, while_loading, None)[0])
+        print(_quantize_summary_lines(loaded_as, while_loading, None)[0] + back)
         if next(_expert_stack_modules(model), None) is None:
             return while_loading
     pe = _zoo()
-    env = os.environ.get("UNSLOTH_MOE_EXPERTS_QUANTIZE", "").strip()
-    fp8_default = load_in_fp8 not in (False, None) and env == "" and _has_fp8_linears(model)
     if pe is None or not hasattr(pe, "experts_quantize_format"):
         if env not in ("", "0"):
             print(
@@ -1218,7 +1219,7 @@ def quantize_moe_experts_if_requested(
             print(note)
         return count
     for line in _quantize_summary_lines(fmt, count, summary):
-        print(line)
+        print(line + (back if " stacks to " in line else ""))
     return count
 
 
