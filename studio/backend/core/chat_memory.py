@@ -153,6 +153,16 @@ def _snapshot_still_holds(snapshot, scopes, project, budget, blocks):
     )
 
 
+def _drop_snapshots_showing(conn, scope, key = None):
+    """A changed or forgotten fact leaves no copy behind in a chat's snapshot."""
+    conn.execute(
+        "DELETE FROM learned_memory_snapshots WHERE EXISTS (SELECT 1 FROM "
+        "json_each(snapshot, '$.facts') WHERE json_extract(value, '$.scope') = ? "
+        "AND (? IS NULL OR json_extract(value, '$.key') = ?))",
+        (scope, key, key),
+    )
+
+
 def read(project_id = None):
     scope = "project:" + project_id if project_id else "personal"
     conn = _connection()
@@ -218,6 +228,7 @@ def update(
         if revision != current:
             raise ValueError("Memory changed. Read the latest memory before editing again.")
         previous_size = size(entries)
+        replaces = key in entries
         if value is None:
             if key not in entries:
                 return current
@@ -234,6 +245,8 @@ def update(
             "INSERT INTO learned_memory VALUES (?,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision, entries=excluded.entries",
             (scope, project_id, current + 1, json.dumps(entries)),
         )
+        if replaces:
+            _drop_snapshots_showing(conn, "project" if project_id else "personal", key)
         conn.commit()
         return current + 1
     finally:
@@ -564,6 +577,7 @@ def clear(project_id, revision):
                 "UPDATE learned_memory SET entries='{}', revision=revision+1 WHERE scope=?",
                 (scope,),
             )
+            _drop_snapshots_showing(conn, "project" if project_id else "personal")
         else:
             if (
                 project_id
