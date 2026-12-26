@@ -1194,7 +1194,7 @@ def _mark_experts(
         stacks = [module._parameters.get(key) for key in ("gate_up_proj", "down_proj")]
         if not all(type(p) is torch.nn.Parameter and p.dim() == 3 for p in stacks):
             continue
-        if _name_skipped(name, skip):
+        if _name_skipped(name, skip) or getattr(module, "_unsloth_fp4_pending_experts", False):
             continue
         cls = type(module)
         module.__dict__["_unsloth_fp4_original_class"] = cls
@@ -1645,6 +1645,7 @@ def _install_save_hook(PreTrainedModel):
 
 
 _HOOKS_INSTALLED = [False]
+_PENDING = "_unsloth_fp4_finalize_pending"  # (whose hooks loaded the model, format)
 
 
 @contextlib.contextmanager
@@ -1670,6 +1671,7 @@ def _one_tensor_at_a_time(mu):
 def _install_hooks():
     if _HOOKS_INSTALLED[0]:
         return True
+    hooks = object()
     try:
         from transformers import modeling_utils as mu
         from transformers.modeling_utils import PreTrainedModel
@@ -1708,7 +1710,7 @@ def _install_hooks():
             if finalize_raw is None:
                 _finalize_experts(model)
             else:
-                model.__dict__["_unsloth_fp4_finalize_pending"] = None
+                model.__dict__[_PENDING] = (hooks, None)
             return result
         qc = getattr(model.config, "quantization_config", None)
         if qc is not None or getattr(model, "hf_quantizer", None) is not None:
@@ -1727,7 +1729,7 @@ def _install_hooks():
         if finalize_raw is None:
             _finalize(model, state["fmt"])
         else:
-            model.__dict__["_unsloth_fp4_finalize_pending"] = state["fmt"]
+            model.__dict__[_PENDING] = (hooks, state["fmt"])
         return result
 
     if is_classmethod:
@@ -1760,14 +1762,15 @@ def _install_hooks():
         )
 
         def _after(model, call):
-            if "_unsloth_fp4_finalize_pending" not in model.__dict__:
+            # Its own models only: loaded a second time by its path (tests), this module hooks transformers twice.
+            if model.__dict__.get(_PENDING, (None,))[0] is not hooks:
                 return call()
             token = _DEFER.set(True)
             try:
                 result = call()
             finally:
                 _DEFER.reset(token)
-            fmt = model.__dict__.pop("_unsloth_fp4_finalize_pending", None)
+            fmt = model.__dict__.pop(_PENDING)[1]
             if fmt is not None:
                 _finalize(model, fmt)
             else:

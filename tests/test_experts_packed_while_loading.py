@@ -20,21 +20,6 @@ pe = pytest.importorskip("unsloth_zoo.packed_experts")
 FP8 = {"quant_method": "torchao", "quant_type": {"default": {"_type": "Float8WeightOnlyConfig"}}}
 
 
-@pytest.fixture(scope = "module", autouse = True)
-def transformers_as_before():
-    """Other tests load onthefly_quant a second time by its path: two sets of hooks would fight over one model."""
-    from transformers import PreTrainedModel, modeling_utils
-
-    before = [(o, dict(vars(o))) for o in (PreTrainedModel, modeling_utils)]
-    installed = oq._HOOKS_INSTALLED[0]
-    yield
-    for owner, names in before:
-        for name, value in names.items():
-            if vars(owner).get(name) is not value:
-                setattr(owner, name, value)
-    oq._HOOKS_INSTALLED[0] = installed
-
-
 @pytest.fixture(scope = "module")
 def tiny_moe(tmp_path_factory):
     return case.build(str(tmp_path_factory.mktemp("moe")), moe = True)
