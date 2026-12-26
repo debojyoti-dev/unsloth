@@ -7735,8 +7735,10 @@ def _torch_ordinal_physical_ids(device_count: int) -> Optional[list[int]]:
     return list(physical_ids)
 
 
-def rocm_gpu_ids_without_torch_kernels() -> set[int]:
-    """Gates on the presented arch, so HSA_OVERRIDE_GFX_VERSION works (#7624); uncertainty fails open."""
+def _rocm_torch_kernel_gaps() -> tuple[dict[int, int], bool]:
+    """Torch ordinal to physical id of each GPU without kernels, and whether that is every GPU.
+
+    Gates on the presented arch, so HSA_OVERRIDE_GFX_VERSION works (#7624); uncertainty fails open."""
     try:
         import torch
 
@@ -7744,9 +7746,9 @@ def rocm_gpu_ids_without_torch_kernels() -> set[int]:
             getattr(torch.version, "hip", None) is not None
             or "rocm" in getattr(torch, "__version__", "").lower()
         ):
-            return set()
+            return {}, False
         if not (hasattr(torch, "cuda") and torch.cuda.is_available()):
-            return set()
+            return {}, False
 
         tokens = [
             token
@@ -7760,9 +7762,9 @@ def rocm_gpu_ids_without_torch_kernels() -> set[int]:
         unknown = sorted(t for t in tokens if not _CONCRETE_GFX_ARCH.match(t))
         if unknown:
             logger.debug("torch arch list carries non-concrete tokens %s; not gating", unknown)
-            return set()
+            return {}, False
         if not tokens:
-            return set()
+            return {}, False
         supported = set(tokens)
         packs = _torch_kernel_pack_arches(torch)
         if packs is not None:
@@ -7770,15 +7772,14 @@ def rocm_gpu_ids_without_torch_kernels() -> set[int]:
 
         if _rocm_device_ordinal_active() or _rocm_visibility_masks_are_stacked():
             logger.debug("Skipping torch arch gate: torch ordinals are renumbered by a mask")
-            return set()
+            return {}, False
 
         device_count = torch.cuda.device_count()
         physical_ids = _torch_ordinal_physical_ids(device_count)
         if physical_ids is None:
-            return set()
+            return {}, False
 
-        unsupported: set[int] = set()
-        unsupported_ordinals = 0
+        gaps: dict[int, int] = {}
         readable = 0
         for ordinal in range(device_count):
             try:
@@ -7791,21 +7792,31 @@ def rocm_gpu_ids_without_torch_kernels() -> set[int]:
                 continue
             readable += 1
             if arch not in supported:
-                unsupported_ordinals += 1
-                unsupported.add(physical_ids[ordinal])
+                gaps[ordinal] = physical_ids[ordinal]
 
-        # Never drop every device (silent CPU); count ordinals, as a mask may repeat an id.
-        if readable and readable == device_count and unsupported_ordinals >= readable:
-            logger.warning(
-                "The installed PyTorch build has no kernels for any GPU on this host "
-                "(built for %s); leaving device selection alone.",
-                sorted(supported),
-            )
-            return set()
-        return unsupported
+        # Count ordinals, as a mask may repeat an id.
+        return gaps, bool(readable) and readable == device_count and len(gaps) >= readable
     except Exception as e:
         logger.debug("torch arch coverage probe failed: %s", e)
+        return {}, False
+
+
+def rocm_gpu_ids_without_torch_kernels() -> set[int]:
+    gaps, every_gpu = _rocm_torch_kernel_gaps()
+    # Never drop every device (silent CPU).
+    if every_gpu:
+        logger.warning(
+            "The installed PyTorch build has no kernels for any GPU on this host "
+            "(built for %s); leaving device selection alone.",
+            _torch_kernel_arch_tokens(),
+        )
         return set()
+    return set(gaps.values())
+
+
+def rocm_ordinals_without_torch_kernels() -> set[int]:
+    """Torch ordinals, every GPU included: a caller must refuse, not fall back to one of these."""
+    return set(_rocm_torch_kernel_gaps()[0])
 
 
 def _torch_kernel_arch_tokens() -> list[str]:
@@ -7845,6 +7856,24 @@ def _describe_rocm_gpus(gpu_ids) -> list[str]:
     except Exception as e:
         logger.debug("Could not describe GPUs %s: %s", sorted(wanted), e)
     return [labels.get(gpu_id, f"GPU {gpu_id}") for gpu_id in sorted(wanted)]
+
+
+def torch_kernels_refusal(ordinal: int) -> str:
+    import torch
+
+    props = torch.cuda.get_device_properties(ordinal)
+    arch = _props_gfx_arch(props)
+    built_for = ", ".join(_torch_kernel_arch_tokens()) or "other GPU architectures"
+    message = (
+        f"{getattr(props, 'name', '') or f'GPU {ordinal}'} ({arch}) cannot run the PyTorch build this "
+        f"Unsloth Studio installed, which has kernels for {built_for} only."
+    )
+    if _torch_kernel_pack_arches(torch) is None:
+        return f"{message} Pick another GPU, or reinstall Unsloth Studio for that card."
+    return (
+        f"{message} Pick another GPU, or set UNSLOTH_ROCM_GFX_ARCH={arch} and run "
+        f"`unsloth studio update` to install its kernels."
+    )
 
 
 def reject_gpu_ids_without_torch_kernels(gpu_ids) -> None:
