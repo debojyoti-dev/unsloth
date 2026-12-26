@@ -1021,7 +1021,7 @@ def _has_fp8_linears(model) -> bool:
         return False
 
 
-# Capabilities where block-FP8 experts train no slower than 16-bit ones: RTX 40 / L4 and RTX 50 / RTX PRO.
+# RTX 40 and RTX 50 chips: FP8 experts measured as fast as 16-bit ones or faster, except very short rows on RTX 50.
 _FP8_EXPERTS_MEASURED = ((8, 9), (12, 0))
 
 
