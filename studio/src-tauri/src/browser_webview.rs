@@ -159,6 +159,8 @@ pub struct BrowserViews {
     inner: Mutex<ViewsState>,
     /// The address poll sleeps on this rather than a timer.
     gate: watch::Sender<PollGate>,
+    /// Held from checking for a tab's view until it is open: the panel and Browser use can open one tab at once.
+    opening: tokio::sync::Mutex<()>,
 }
 
 impl Default for BrowserViews {
@@ -166,6 +168,7 @@ impl Default for BrowserViews {
         Self {
             inner: Mutex::default(),
             gate: watch::channel(PollGate::default()).0,
+            opening: tokio::sync::Mutex::default(),
         }
     }
 }
@@ -2161,6 +2164,7 @@ pub async fn browser_view_show<R: Runtime>(
     require_main(&webview)?;
     let app = webview.app_handle().clone();
     let parked = parked.unwrap_or(false);
+    let _opening = state.opening.lock().await;
     let target = match (&tab_id, &bounds) {
         (Some(tab_id), Some(bounds)) => Some(match view(&app, tab_id).ok() {
             Some(view) => {
@@ -2244,15 +2248,13 @@ pub async fn browser_view_open_background<R: Runtime>(
     bounds: ViewBounds,
 ) -> Result<(), String> {
     require_main(&webview)?;
+    let views = webview.state::<BrowserViews>();
+    // Until the page is hidden, or it could hide one the panel just showed.
+    let _opening = views.opening.lock().await;
     if view(webview.app_handle(), &tab_id).is_ok() {
         return Ok(());
     }
-    let url = parse_page_url(
-        &webview.state::<BrowserViews>(),
-        &tab_id,
-        &url,
-        &own_ports(webview.app_handle()),
-    )?;
+    let url = parse_page_url(&views, &tab_id, &url, &own_ports(webview.app_handle()))?;
     #[cfg(target_os = "macos")]
     crate::browser_layer::install(&webview);
     #[cfg(target_os = "linux")]
