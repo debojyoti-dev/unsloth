@@ -57270,7 +57270,7 @@ async def _selected_gpu_ordinal(
         if possible is None:  # would probe: off the event loop
             possible = await asyncio.to_thread(diffusion_device.auto_cuda_ranking_possible)
         if not possible:
-            return None
+            return await asyncio.to_thread(diffusion_device.rocm_card_with_torch_kernels)
         device = await asyncio.to_thread(lambda: resolve_diffusion_device_target().device)
         if device != "cuda":
             return None
