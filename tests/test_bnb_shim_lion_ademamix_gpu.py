@@ -22,6 +22,13 @@ BF16 = "torch.bfloat16"
 HALF = "torch.float16" if _SM75 else BF16
 
 
+@pytest.fixture(scope = "module", autouse = True)
+def _bitsandbytes_encoding():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("UNSLOTH_8BIT_SECOND_MOMENT_FLOOR", "0")
+        yield
+
+
 def run(
     body,
     shim = True,
