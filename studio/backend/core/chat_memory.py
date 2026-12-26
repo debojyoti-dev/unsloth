@@ -87,8 +87,70 @@ def _connection():
     conn.execute("""CREATE TABLE IF NOT EXISTS learned_memory (
         scope TEXT PRIMARY KEY, project_id TEXT REFERENCES chat_projects(id) ON DELETE CASCADE,
         revision INTEGER NOT NULL, entries TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS learned_memory_snapshots (
+        thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE,
+        snapshot TEXT NOT NULL)""")
     conn.commit()
     return conn
+
+
+def _load_snapshot(thread_id):
+    conn = _connection()
+    try:
+        row = conn.execute(
+            "SELECT snapshot FROM learned_memory_snapshots WHERE thread_id=?", (thread_id,)
+        ).fetchone()
+        return json.loads(row["snapshot"]) if row else None
+    except (sqlite3.Error, ValueError):
+        return None
+    finally:
+        conn.close()
+
+
+def _save_snapshot(thread_id, snapshot):
+    conn = _connection()
+    try:
+        conn.execute(
+            "INSERT INTO learned_memory_snapshots VALUES (?,?) ON CONFLICT(thread_id) DO UPDATE SET snapshot=excluded.snapshot",
+            (thread_id, json.dumps(snapshot)),
+        )
+        conn.commit()
+    except sqlite3.Error:
+        # A chat that is not saved keeps no snapshot; its memory is read fresh.
+        pass
+    finally:
+        conn.close()
+
+
+def _snapshot_still_holds(snapshot, scopes, project, budget, blocks):
+    """A snapshot stays while every fact it shows is still saved unchanged.
+
+    Facts saved later, here or in another chat, wait for the next snapshot, so the
+    system prompt, and the prompt cache behind it, stays the same. An edited or
+    forgotten fact ends the snapshot at once: a chat never sees a fact the user removed.
+    """
+    if not isinstance(snapshot, dict) or snapshot.get("scopes") != list(scopes):
+        return False
+    # A chat moved to another project takes that project's facts.
+    if snapshot.get("project") != project:
+        return False
+    text = snapshot.get("text")
+    if not isinstance(text, str) or len(text.encode()) > budget:
+        return False
+    # A window that grew past a snapshot that had to leave facts out takes a new one.
+    if snapshot.get("omitted") and budget > (snapshot.get("budget") or 0):
+        return False
+    saved = {
+        (scope, key): entry["value"]
+        for scope, block in blocks
+        for key, entry in block["entries"].items()
+    }
+    facts = snapshot.get("facts")
+    return isinstance(facts, list) and all(
+        isinstance(fact, dict)
+        and saved.get((fact.get("scope"), fact.get("key"))) == fact.get("value")
+        for fact in facts
+    )
 
 
 def read(project_id = None):
@@ -234,6 +296,24 @@ def context(
             room -= cost
         else:
             omitted += 1
+    text = prefix + "".join(line for _, line in selected) + suffix if selected else ""
+    facts = [fact for fact, _ in selected]
+    project = thread.get("projectId")
+    stored = _load_snapshot(thread_id) if thread_id else None
+    if _snapshot_still_holds(stored, scopes, project, budget, blocks):
+        text, facts, omitted = stored["text"], stored["facts"], int(stored.get("omitted") or 0)
+    elif thread_id:
+        _save_snapshot(
+            thread_id,
+            dict(
+                scopes = list(scopes),
+                project = project,
+                budget = budget,
+                text = text,
+                facts = facts,
+                omitted = omitted,
+            ),
+        )
     _snapshot.set(
         (
             thread_id,
@@ -244,10 +324,10 @@ def context(
         )
     )
     return dict(
-        text = prefix + "".join(line for _, line in selected) + suffix if selected else "",
+        text = text,
         omitted = omitted,
         status = status,
-        facts = [fact for fact, _ in selected],
+        facts = facts,
         saved_here = saved_here,
     )
 
