@@ -3219,6 +3219,23 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_is_looked_up_and_opened_under_one_lock() {
+        let source = include_str!("browser_webview.rs").replace("\r\n", "\n");
+        let code = &source[..source.find("#[cfg(test)]\nmod tests").unwrap()];
+        let openers: Vec<_> = code
+            .split("#[tauri::command]\n")
+            .skip(1)
+            .map(|command| &command[..command.find("\n}\n").unwrap()])
+            .filter(|body| body.contains("create_view("))
+            .collect();
+        assert_eq!(openers.len(), 3, "show, open in background and navigate");
+        for body in openers {
+            let lock = body.find("let _opening = ").expect("must hold `opening`");
+            assert!(lock < body.find(" view(").unwrap(), "lock before the lookup");
+        }
+    }
+
+    #[test]
     fn a_finished_path_matching_no_reservation_settles_only_a_sole_one() {
         let (a, b) = (PathBuf::from("/s/a.zip"), PathBuf::from("/s/b.zip"));
         let mut n = 0;
