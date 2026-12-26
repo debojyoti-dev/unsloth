@@ -129,6 +129,7 @@ from .diffusion_device import (
     pin_cuda_ordinal,
     placed_cuda_ordinal,
     auto_cuda_ordinal_for_load,
+    refuse_card_without_torch_kernels,
     resolve_diffusion_device_target,
     resolve_selected_cuda_ordinal,
     resolve_selected_cuda_ordinals,
@@ -7081,7 +7082,8 @@ class DiffusionBackend:
         gguf_filename: Optional[str] = None,
         has_lora: bool = False,
     ) -> None:
-        """Raises only for an impossible explicit precision, never auto; call before taking the GPU."""
+        """Raises for a card torch cannot run on or an impossible explicit precision; call before taking the GPU."""
+        refuse_card_without_torch_kernels(gpu_ordinal)
         from .diffusion_nvfp4_flag import refuse_disabled_nvfp4
 
         refuse_disabled_nvfp4(
