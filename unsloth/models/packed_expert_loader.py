@@ -1006,7 +1006,6 @@ def _keep_one_expert_preloads_dense(one_expert, had_quant_state, summary):
 
 
 def _has_fp8_linears(model) -> bool:
-    """load_in_fp8 converted this model, or its checkpoint is in FP8: the config says so."""
     from .loader_utils import _is_fp8_weight_quant_config
 
     config = getattr(model, "config", None)
@@ -1026,7 +1025,6 @@ _FP8_EXPERTS_MEASURED = ((8, 9), (12, 0))
 
 
 def _expert_stack_modules(model):
-    """Modules with 16-bit fused expert stacks, on any device."""
     for module in model.modules():
         stacks = [module._parameters.get(name) for name in ("gate_up_proj", "down_proj")]
         if all(
@@ -1040,8 +1038,7 @@ def experts_format_while_loading(
     load_in_fp8 = False,
     full_finetuning = False,
 ):
-    """The format quantize_moe_experts_if_requested would pick after the load, for a model without weights; None: 16 bit.
-    NF4 waits for the end of the load: bitsandbytes needs its forward routed first."""
+    """NF4 waits for the load's end: bitsandbytes needs its forward routed first."""
     pe = _zoo()
     if pe is None or not hasattr(pe, "experts_quantize_format"):
         return None
@@ -1073,7 +1070,7 @@ def _fp8_experts_keep_16bit_reason(
         except Exception:
             stack = None
         if stack is None:
-            return None  # nothing to quantize
+            return None
         device = stack[1].gate_up_proj.device
     import torch
 
@@ -1152,8 +1149,6 @@ def quantize_moe_experts_if_requested(
     full_finetuning = False,
     load_in_fp8 = False,
 ) -> int:
-    """With load_in_fp8, 16-bit expert stacks take block FP8 here unless UNSLOTH_MOE_EXPERTS_QUANTIZE is set. Most are
-    packed while they load (experts_format_while_loading); this packs the rest and reports both."""
     from .onthefly_quant import packed_experts_of_this_load
 
     env = os.environ.get("UNSLOTH_MOE_EXPERTS_QUANTIZE", "").strip()

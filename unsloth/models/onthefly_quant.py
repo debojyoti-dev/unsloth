@@ -68,7 +68,6 @@ _ASYNC_ENV = "HF_DEACTIVATE_ASYNC_LOAD"  # transformers 5: load parameters on th
 _QUANT_DEVICES = ("cuda", "xpu")
 
 _ACTIVE = contextvars.ContextVar("unsloth_onthefly_fp4", default = None)
-# {"load_in_fp8", "full_finetuning", "count"} while a load may pack 16-bit expert stacks layer by layer.
 _EXPERTS_LOADING = contextvars.ContextVar("unsloth_experts_packed_while_loading", default = None)
 # Set while a load that settled on bitsandbytes 8-bit runs, so nested from_pretrained calls do not re-decide.
 _BNB8_KEPT = contextvars.ContextVar("unsloth_bnb8_kept", default = False)
@@ -101,8 +100,6 @@ def onthefly_fp4_stats(reset = False):
 
 @contextlib.contextmanager
 def experts_packed_while_loading(load_in_fp8 = False, full_finetuning = False):
-    """Packs the routed experts of each layer as they arrive, where quantize_moe_experts_if_requested would pack them
-    after the load: the whole model in 16 bit never has to fit on the GPU."""
     if (load_in_fp8 in (False, None) and not os.environ.get(EXPERTS_ENV, "").strip()) or not (
         _install_hooks()
     ):
@@ -947,7 +944,7 @@ def _quantize_expert_stacks(experts, fmt):
         if p is not None:
             p._is_hf_initialized = True
     if _ACTIVE.get() is None:
-        return count  # packed as after a load: saving goes back to the 16-bit checkpoint
+        return count
     if count and not experts.__dict__.get("_unsloth_onthefly_fp4_experts"):
         experts.__dict__["_unsloth_onthefly_fp4_experts"] = True
         experts._register_state_dict_hook(_dense_state_dict_hook)
@@ -1241,7 +1238,6 @@ def _apply_planned_sizes(
     stacks_in_place = False,
     experts_fmt = None,
 ):
-    """`experts_fmt` without `fmt`: only the expert stacks are packed while loading."""
     from unsloth.kernels import fp4_quantize
     from unsloth_zoo import packed_experts
     from unsloth_zoo.device_map_planner import _PACKED_STACKS_ATTR, _load_transient_by_unit
@@ -1293,7 +1289,7 @@ def _placed_on(device_map, name):
 def _loaded_bytes(model, hf_quantizer, name, tensor):
     try:
         return tensor.numel() * hf_quantizer.param_element_size(model, name, tensor)
-    except Exception:  # not quantized, or transformers 4: at its own size
+    except Exception:
         return tensor.nbytes
 
 
@@ -1441,7 +1437,6 @@ def _routed_linear_parts():
 
 
 def _finalize_experts(model):
-    """Stacks the loader filled in place are packed here; those off the GPU stay 16 bit."""
     for module in model.modules():
         if not getattr(module, "_unsloth_fp4_pending_experts", False):
             continue
@@ -1645,7 +1640,7 @@ def _install_save_hook(PreTrainedModel):
 
 
 _HOOKS_INSTALLED = [False]
-_PENDING = "_unsloth_fp4_finalize_pending"  # (whose hooks loaded the model, format)
+_PENDING = "_unsloth_fp4_finalize_pending"
 
 
 @contextlib.contextmanager
@@ -1762,7 +1757,6 @@ def _install_hooks():
         )
 
         def _after(model, call):
-            # Its own models only: loaded a second time by its path (tests), this module hooks transformers twice.
             if model.__dict__.get(_PENDING, (None,))[0] is not hooks:
                 return call()
             token = _DEFER.set(True)

@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright 2026-present the Unsloth AI Inc. team. All rights reserved.
-"""16-bit routed experts are packed layer by layer while a model loads, so the 16-bit model never has to fit."""
 
 import copy
 import os
@@ -60,7 +59,7 @@ def test_the_loaded_model_is_the_one_packed_afterwards(env, tiny_moe, monkeypatc
     monkeypatch.setattr(pe, "quantize_moe_expert_stacks", packing)
     with oq.experts_packed_while_loading():
         model, got = _load(tiny_moe)
-        assert seen == [2, 2]  # never more than one layer in 16 bit
+        assert seen == [2, 2]
         assert pel.quantize_moe_experts_if_requested(model) == 4
         assert pel.quantize_moe_experts_if_requested(model) == 0
     assert (
@@ -82,7 +81,7 @@ def test_outside_and_where_it_is_switched_off_the_experts_stay_16bit(env, tiny_m
 
     assert dense()
     with oq.experts_packed_while_loading():
-        with oq.no_expert_packing():  # the FP8 copy on the disk
+        with oq.no_expert_packing():
             assert dense()
         monkeypatch.setenv("UNSLOTH_MOE_EXPERTS_QUANTIZE", "0")
         assert dense()
@@ -97,11 +96,11 @@ def test_outside_and_where_it_is_switched_off_the_experts_stay_16bit(env, tiny_m
         ("", True, FP8, None, "fp8_block"),
         ("", "block", FP8, None, "fp8_block"),
         ("", True, FP8, "not measured here", None),
-        ("", True, None, None, None),  # the conversion itself, or a 16-bit load
+        ("", True, None, None, None),
         ("", False, FP8, None, None),
         ("0", True, FP8, None, None),
         ("nvfp4", True, FP8, None, "nvfp4"),
-        ("nf4", False, None, None, None),  # packed after the load
+        ("nf4", False, None, None, None),
     ],
 )
 def test_the_format(monkeypatch, setting, fp8, quant, reason, want):
