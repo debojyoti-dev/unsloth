@@ -323,7 +323,15 @@ def test_custom_ep_that_does_not_divide_the_ranks_is_refused_before_launch(spec,
 
 @pytest.mark.parametrize(
     "spec, gpus",
-    [("ep=2", 2), ("ep=2", 4), ("ep=2,cp=2", 4), ("ep=2,tp=2", 4), ("ep=4", 4), ("ep=2,fsdp=1", 2)],
+    [
+        ("ep=2", 2),
+        ("ep=2", 4),
+        ("ep=2,cp=2", 4),
+        ("ep=2,tp=2", 4),
+        ("ep=2,pp=2", 4),
+        ("ep=4", 4),
+        ("ep=2,fsdp=1", 2),
+    ],
 )
 def test_custom_ep_that_divides_the_ranks_still_plans(spec, gpus):
     plan = pp.plan({"parallel_mode": "custom", "parallel_spec": spec}, _host(gpus), _moe(20.0))
