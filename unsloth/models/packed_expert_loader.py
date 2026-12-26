@@ -1021,7 +1021,7 @@ def _has_fp8_linears(model) -> bool:
         return False
 
 
-# RTX 40 and RTX 50 chips: FP8 experts measured as fast as 16-bit ones or faster, except very short rows on RTX 50.
+# RTX 40 and RTX 50 chips: FP8 experts measured as fast as 16-bit ones or faster.
 _FP8_EXPERTS_MEASURED = ((8, 9), (12, 0))
 
 
