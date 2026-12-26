@@ -2330,6 +2330,7 @@ pub async fn browser_view_navigate<R: Runtime>(
 ) -> Result<(), String> {
     require_main(&webview)?;
     let views = webview.state::<BrowserViews>();
+    let _opening = views.opening.lock().await;
     let url = parse_page_url(&views, &tab_id, &url, &own_ports(webview.app_handle()))?;
     let page = view(webview.app_handle(), &tab_id)?;
     let origin = grantable_origin(&url);
