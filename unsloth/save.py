@@ -4450,7 +4450,8 @@ def _unquantized_parameter_bytes(model, ignore_patterns = ()):
             if not _matches_ignore_pattern(name, module, ignore_patterns):
                 continue
             for parameter_name, parameter in _named_parameters(module):
-                if id(parameter) in seen:
+                # PEFT's modules_to_save keeps the original beside the trained copy, which alone is written.
+                if id(parameter) in seen or "original_module." in f"{name}.{parameter_name}":
                     continue
                 seen.add(id(parameter))
                 total += logical_numel(parameter, parameter_name) * 2
@@ -11008,7 +11009,7 @@ def _unsloth_save_compressed_tensors(
         if is_vlm:
             logger.warning(
                 "Unsloth: FP8/FP4 compressed export for vision / multimodal models is "
-                "experimental; vision-tower layers may be affected."
+                "experimental; only the text model is quantized."
             )
         # Trust follows the approved load, not the config's auto_map, so the subprocess cannot run unvetted code.
         model_trust = _loaded_via_remote_code(model)

@@ -50,11 +50,21 @@ def _has_mtp(config):
     return False
 
 
+# What turns images and audio into input for the text model, by the names that models give it.
+_TOWERS = (
+    "visual visual_tokenizer vision_tower vision_model vision_encoder vision_adapter vision_projection vision_embed_tokens "
+    "audio_tower embed_vision embed_audio projector multi_modal_projector mm_projector connector aligner merger mlp_AR "
+    "resampler_model"
+).split()
+
+
 def compressed_ignore_patterns(config):
     """A re: prefix is re.match on the qualified name, else an exact name or parent class."""
-    ignore = ["lm_head"]
+    ignore = ["lm_head", "re:.*\\.lm_head$"]
     # Skip what RedHatAI/NVIDIA skip for Qwen3.5 / Qwen3-Next: shapes not divisible by group_size.
-    ignore += ["re:.*\\.linear_attn\\..*", "re:.*\\.visual\\..*", "re:.*mtp.*"]
+    ignore += ["re:.*\\.linear_attn\\..*", "re:.*mtp.*"]
+    # Calibration on text never runs image and audio parts: llm-compressor would write their weights as zeros.
+    ignore.append(f"re:(?:.*\\.)?(?:{'|'.join(_TOWERS)})(?:\\..*)?$")
     if _is_moe(config):
         ignore += ["re:.*\\.gate$", "re:.*\\.shared_expert_gate$"]
     return ignore
@@ -629,9 +639,13 @@ def _recipe(args, model, samples, factors, ignored):
             return QuantizationModifier(
                 config_groups = {"group_0": groups}, ignore = ignored(config, model, groups)
             )
-    return QuantizationModifier(
-        targets = "Linear", scheme = args.scheme, ignore = ignored(config, model, args.scheme)
-    )
+    ignore = ignored(config, model, args.scheme)
+    if (
+        args.needs_calibration
+    ):  # nor does it run the layers of Llama 3.2 Vision that look at the image
+        looking = getattr(getattr(config, "text_config", None), "cross_attention_layers", None)
+        ignore += [f"re:.*\\.layers\\.{i}\\..*" for i in looking or ()]
+    return QuantizationModifier(targets = "Linear", scheme = args.scheme, ignore = ignore)
 
 
 def _rounded_for_lora(name, module, factors, rounding):
@@ -1023,7 +1037,7 @@ def _export_loaded(
     model.save_pretrained(args.out, save_compressed = True, **save_kwargs)
     if empty is not None:
         _shards().names_of_the_source(empty, args.model, args.out)
-        _shards().complete_ignore(empty, args.model, args.out)
+    _shards().complete_ignore(model if empty is None else empty, args.model, args.out)
     if _has_mtp(getattr(model, "config", None)):
         print(
             "Unsloth: WARNING - this model has MTP / speculative-decoding tensors that are not "
