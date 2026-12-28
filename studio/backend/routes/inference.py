@@ -9007,7 +9007,7 @@ class _PrefillProgressSignal:
         live: bool = False,
     ):
         self._inner = inner
-        self._last_processed = None
+        self.prompt_progress = {}
         self._advances = 0
         self._seen = 0
         self._live = live
@@ -9059,8 +9059,8 @@ class _PrefillProgressSignal:
             self.decoded = 0
             processed = progress.get("processed")
             # Any change counts, so a new prefill round with a lower count renews too.
-            if processed is not None and processed != self._last_processed:
-                self._last_processed = processed
+            if processed is not None and processed != self.prompt_progress.get("processed"):
+                self.prompt_progress = progress
                 self._advances += 1
             if self._live:
                 self._record_prefill(progress, sample.get("prompt_per_second"))
@@ -41423,6 +41423,8 @@ async def produce_openai_chat_completions(
                     _stream_timings = None
                     _stream_finish = None
                     checkpoint = None
+                    return_progress = bool((payload.model_extra or {}).get("return_progress"))
+                    last_processed = 0
                     while True:
                         if cancel_event.is_set():
                             mark_current_response_failed()
@@ -41442,7 +41444,28 @@ async def produce_openai_chat_completions(
                                 abandoned,
                                 _gguf_pause,
                             ):
-                                yield stall_line
+                                if (
+                                    not return_progress
+                                    or prev_text
+                                    or stall_line != _OPENAI_PREFILL_PROGRESS_SSE
+                                ):
+                                    yield stall_line
+                                    continue
+                                # Resets renew the lease, but progress is monotonic per stream.
+                                progress = _gguf_prefill_signal.prompt_progress
+                                processed = _live_count(progress.get("processed"))
+                                if processed is None or processed <= last_processed:
+                                    yield _OPENAI_PASSTHROUGH_SSE_KEEPALIVE
+                                    continue
+                                last_processed = processed
+                                yield _chat_chunk_sse(
+                                    completion_id,
+                                    created,
+                                    model_name,
+                                    delta = ChoiceDelta(),
+                                    finish_reason = None,
+                                    extra = {"prompt_progress": progress},
+                                )
                             if not next_task.done():
                                 mark_current_response_failed()
                                 break
