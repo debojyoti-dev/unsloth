@@ -1,0 +1,24 @@
+name: comment guard test
+on:
+  push:
+    branches: [comment-guard-test]
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 8134469450 8134469757 8134470110 8134469450; do
+            gh api repos/$GITHUB_REPOSITORY/issues/comments/$id --jq '{comment: ., issue: {number: 125}}' > e.json
+            GITHUB_EVENT_PATH=e.json python3 hide_malware_comments.py
+          done
