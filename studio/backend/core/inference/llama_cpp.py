@@ -19690,7 +19690,7 @@ _QWEN4_VULKAN_ROOM_PINS = tuple(
         _QWEN4_ARCHS,
         backends = frozenset({"vulkan"}),
         when = functools.partial(_qwen4_vulkan_room_launch, room = room),
-        host = _x86_64_linux,
+        host = _x86_64_linux_or_windows,
         free_mib = room.free_mib,
     )
     for room in _QWEN4_VULKAN_ROOMS
@@ -45078,6 +45078,20 @@ class LlamaCppBackend:
         names = [str(r.get("name") or "") for r in rows if wanted is None or r["index"] in wanted]
         return bool(names) and all(_AMD_GPU_NAME_RE.search(n) for n in names)
 
+    def _qwen4_on_windows_radeon(
+        self,
+        model_path: Optional[str],
+        binary: Optional[str],
+        gpu_indices = None,
+    ) -> bool:
+        return (
+            _x86_64_windows()
+            and self._is_qwen4_model(model_path)
+            and self._vulkan_targets_are_amd_discrete(
+                binary, gpu_indices or self._cards_beside_igpu(binary)
+            )
+        )
+
     def _vulkan_card_is_radeon(self, binary: Optional[str]) -> bool:
         return self._mtp_draft_gpu_backend(
             binary
@@ -56155,6 +56169,19 @@ class LlamaCppBackend:
                             )
                         ) and _win_drop_keeps_cache(_share_after)
                         _raise_ok = _raise_ok and _raise_keeps_cache(_share_after)
+                        # RX 6700M, counting the experts it pushes off the card: 2048 read an 8K prompt 1.45x as fast as
+                        # 512 and wrote 0.90x (2026-12-28). At this share Auto does not draft.
+                        if (
+                            not _raise_ok
+                            and _moe_ub_switch == "auto"
+                            and _full_fits
+                            and _share_after is not None
+                            and _spec_canon_requested == "auto"
+                            and _spill_mtp_below_floor(_share_before)
+                            and is_vulkan_backend
+                            and self._qwen4_on_windows_radeon(model_path, binary, gpu_indices)
+                        ):
+                            _raise_ok = True
                         if _moe_ub_switch == "auto" and not _raise_ok:
                             _partial = _partial_raise()
                             _raise_ok = _partial is not None
