@@ -1564,6 +1564,37 @@ def test_a_stop_during_the_look_before_a_click_ends_it(desktop):
     assert desktop.presses == 0
 
 
+@pytest.mark.parametrize("focus_changes", [False, True])
+def test_calculator_approval_with_and_without_a_focus_change(desktop, focus_changes):
+    """Reproduce the Windows approval loop on the virtual desktop."""
+    look()
+    assert run({"action": "open_app", "name": "Calculator"}, approved = True).startswith("Done:")
+    calculator = FrontWindow(
+        app = "Application Frame Host",
+        app_id = "applicationframehost.exe",
+        title = "Calculator",
+        pid = 2,
+    )
+    desktop.front = calculator
+    action = {"action": "type", "text": "47*23="}
+    assert policy.call_asks(action, SESSION)["apps"] == [calculator.app]
+
+    if focus_changes:
+        # Clicking Allow brings Studio forward before the approved call runs.
+        desktop.front = FrontWindow(app = "Unsloth", title = "Unsloth", pid = 3)
+    result = run(action, approved = True)
+    typed = [event for event in desktop.events if event[0] == "type"]
+    desktop.front = calculator
+    if focus_changes:
+        assert "own window" in result
+        assert not typed
+        assert policy.call_asks(action, SESSION)["apps"] == [calculator.app]
+    else:
+        assert result.startswith("Done:")
+        assert len(typed) == 1
+        assert not policy.call_asks(action, SESSION)["apps"]
+
+
 def test_opening_an_app_asks_and_then_covers_what_follows(desktop):
     look()
     open_and_type = {
